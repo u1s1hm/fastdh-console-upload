@@ -1,46 +1,52 @@
 ---
 name: fastdh-console-upload
-description: 将 fastdh-live-package v0.3.1 配置包批量应用到 FastDH Native 控制台。优先宿主内置浏览器，引导个人卡密登录，上传模板知识、配置单 Agent 单 Live 场景，支持局部更新、保存回读和中断恢复；不负责生成视频或开播。
+description: 将 fastdh-live-package 配置包预检、编译并批量应用到 FastDH Native 控制台。优先基于已登录浏览器同源会话 REST API 批量写入（兼容 JSON 弹窗与语义 DOM 表单兜底），上传模板知识并动态同步 knowledge_limit，支持三态节目编排（live 默认勾选循环播放背景模板 background_loop = true 且无次数上限，兼容 1:N 弹幕主驱动波次与 Per viewer 并发校验）、6 列虚拟弹幕溯源与无空格无 & 符号 _触发词/_LLM 格式校验、仅 Comments 多步规则（默认冷却 1s、过期留空、按需即时反馈与等待窗）、config-save 保存回读与中断恢复；不负责 FaceMarket 原视频上传或开播。
 ---
 
 # FastDH 配置包自动上传
 
-入口固定为 https://www.vivalive.ai/fastdh-front/ops/fastdh 。技能适配生成包 v0.3.1，不以它的字段摘要替代当前页面和操作手册。完整上传指将文件内容写入相应编辑器、模板文档上传知识库，并保存配置；不是把所有 MD 当附件上传。
+入口固定为 `https://www.vivalive.ai/fastdh-front/ops/fastdh` 。技能通过离线预检与编译器将 `fastdh-live-package` 配置包直接编译为 FastDH Schema v2 结构化载荷并批量写入控制台，不将 `Soul.md`/`Agents.md`/`LiveScript.md` 当作知识库附件上传；播出语种与专有名词白名单固化在 `Agents.md`。
 
-## 1. 先登录，再引导
+## 1. 先登录，再选通道与追问
 
-先读取 [登录与引导](references/login.md) 和 [能力选择](references/transport.md)，发现当前宿主工具并阅读其使用说明。浏览器环境优先内置；提交通道优先已验证的接口或页面批量 JSON，其次语义化表单。开始写入前明确文件上传路径、批量覆盖范围和保存边界。缺能力时说明具体影响及最小补充条件，再选择外部浏览器或请用户连接工具；无需安装 GitHub CLI。
+先读取 [登录与引导](references/login.md) 和 [能力选择](references/transport.md)，发现当前宿主浏览器与上传能力。通道采用**四级兼容顺序**（高效优先、跨成员环境兼容）：
 
-打开固定入口。首次使用或身份不明时请使用者在页面输入自己的卡密；需要手动登录就先调用宿主的接管功能。不要在聊天问卷中索取卡密。已登录且用户确认属于本人，可复用会话，不重复强制登录。会话属于其他人或身份无法确定时，让使用者切换到自己的会话。登录成功以后台工作区可访问为准，输入成功不是登录成功。
+1. **L1 首选 — 同源浏览器会话 REST API 批量通道**（如 Ego Lite `page.fetch` / 页面 `window.fetch`）：复用成员本人的登录 Cookie，直接调用 `/viva-live-fastdh/api/fastdh/...` 建 Agent/场景、建库、上传文档、轮询入库、`config-save` 与列表回读（无需额外浏览器扩展）。
+2. **L2 次选 — 页面 JSON 弹窗通道**：当宿主不支持页面脚本执行时，打开 `JSON` 弹窗提交编译器生成的 `config` JSON 并 Save，再用基础控件改 `Category`/`Status`/`Name`。
+3. **L3 兜底 — 语义化 DOM 表单**：仅对 JSON 未覆盖项或局部修复项操作表单控件。
+4. **L4 独立通道 — 外部快速建号接口（仅适用极简纯伴聊场景）**：Basic Auth 调用 `POST /viva-live-fastdh/api/fastdh/agents`（仅 `name` + `soul_text`，非幂等）；需要 `Agents.md`、模板或编排/互动规则的正式直播间不走此通道。
 
-登录后只追问缺失信息：配置包绝对路径、使用者本次第一意见、创建还是更新、目标中文 Agent/场景名或真实 ID、最终 active 还是仅草稿、数字人媒体是否已按映射上传。已有回答复述即可；只有明确按默认建议才跳过第一意见。优先合适的问答控件，缺失则 1–3 个编号问题。检查未决项时先说明对本场的影响，不要求普通运营猜 API。
+打开固定入口。首次或身份不明时调用宿主接管功能请使用者在页面输入自己的账号/卡密；不要在聊天中索取或保存卡密与 Cookie。已登录且确认属于本人时复用当前会话。
 
-## 2. 形成可执行变更单
+登录后只追问缺失信息：配置包绝对路径、使用者本次第一意见、新建还是更新、目标中文 Agent/场景名或真实 ID、最终 `active` 还是 `draft`、FaceMarket 媒体别名是否已人工配好或计划后配。
 
-读取 [包到控制台映射](references/mapping.md)，完整阅读正式稿、内部索引/映射和中文译本。中文只审核，正式内容以项目明确的播出版本为准，不默认把译本也上传。
+## 2. 预检、编译与可执行变更单
 
-按 [环境预检](references/transport.md#配置包预检) 获取预检 JSON，并判定是否能写入。得到结论前只读，包括新建对象、绑定知识、上传和保存前。然后人工补查行范围、编排顺序、字段来源和模板别名。
+读取 [包到控制台映射](references/mapping.md) 与 [批量准备与校验](references/batch.md)，完整阅读正式英文稿及 `中文译本/`（控制台写入读取包根目录正式文件，`中文译本/` 供团队审核对照）。
 
-按同一份包形成简短变更单：目标对象、创建/修改范围、知识文件清单、节目/规则/步骤数量、字段值与继承/清空意图、发布状态、受影响项。用当前真实 ID 定位，名称相同不能当同一个对象。一个 Agent 一个 Live 场景是运营约定，不删除其它现存场景来达成它；遇到多场景目标需明确本次作用范围。
+先依次运行只读预检与包编译（`scripts` 路径解析为绝对路径，源包目录严格只读）：
 
-使用批量入口时读取 [批量准备与校验](references/batch.md)：从当前配置生成最小差异，保留未知字段和原 ID，先校验再提交。临时 JSON 由源包与最新回读派生，不作为第二份配置维护。长文本直接从正式文件读取，不凭聊天重写。仅在当前版本证实了上限时据此检查，未知上限标待核。
+```bash
+python scripts/preflight.py "/absolute/path/package"
+python scripts/compile_package.py "/absolute/path/package" --scenario-id "<actual_or_pending>" --collection-id "<col>" --domain "<dom>"
+```
 
-已有“自动上传并发布到 active”的明确请求即可继续，不逐字段重复确认；仅请求审查则只读。范围不明确时先完成比较，再请用户一次确认具体变更。尤其更新已有场景时，源包缺字段表示保留；明确 EMPTY/clear 才清空，N/A 不写入，未解决的 PENDING 阻止依赖配置和发布。原包历史待核项若已由当前页面及已有业务授权解决，在变更单记录值与依据即可，不为消除标记修改原包或重复询问。将关键词子串当整条匹配的包不能静默降级发布。
+- `preflight.py` 拦截缺文件、非 `Comments` 事件、非法别名、500/8步/1200s 越界、`max_performances=1` + `performance_limit` 后端缺陷、单行换行违规、重复虚拟弹幕、相邻连发波次误用 `Per session` 冷却或队列容量不足，以及**虚拟弹幕 6 列表格的 `Trigger keyword` / `Expected rule` / `userId` 无空格无 `&` 的 `_触发词`/`_LLM` 规则顺位交叉校验**与未处理 `PENDING:`。
+- `compile_package.py` 自动从包编译：`bot_profile`、`knowledge_upload_files`、动态 `knowledge_limit = clamp(N, 1, 50)`（0 文档时回退 `disabled`）、`live_script_md`、`live_script_entries`（保留基线 UUID 并对齐逐行情感）、精确 `source_hash`、`live_programme`（Schema v2，`live` 默认 `background_loop = true`、`max_performances = null`、循环闭区间转 0-based `[start-1, end)`，虚拟弹幕转 `userId`/`userInfo` 字符串）、`interaction_workflows`（仅 `Comments`、含 `audience_wait_seconds`）和 `live_audience`。
 
-## 3. 执行上传并保存
+向用户简要汇报变更单（目标 ID、新建/修改范围、待上传 OpenFM MD 列表及动态 `knowledge_limit`、元素/规则/步骤数量、`live_audience` 默认配置、`draft`/`active` 目标），获批后立刻执行。
 
-按 [控制台执行与恢复](references/workflow.md) 顺序执行。使用当前页面真实控件与已证实的配置结构；枚举、版本或控件变化就重新观察。刷新或恢复后先核对 Agent/Scenario 实际 ID，再写入。
+## 3. 执行上传、分组保存与回读
 
-先定位与基础配置，再绑定知识并核验文档处理结果，最后批量配置场景。按真实保存边界分组；同一 Scenario 写入串行，文件处理期间可做独立的只读核验。每组等待保存结果后回读，最后全量比较；只恢复尚未成功的部分。需要表单兜底时先验证代表性字段的输入与持久化，再扩大操作。
+按 [控制台执行与恢复](references/workflow.md) 顺序执行：
 
-使用 v0.3.1 的规则表与动作表完整映射，每条规则及有序动作都要覆盖。普通回复与指定模板切换各自可选；真实模板类别从资源映射取，独立 Switch template 不填播报前后 Switch trigger。批量 JSON 仍遵循相同语义和服务端校验；精确匹配、能力参数、提示入口无法核实时停在具体缺口。
+1. **定位/创建 Agent Profile**：写入 `name`、`display_name`、`agents_md`、`soul_md`（`PATCH` 带 `expected_updated_at`）。
+2. **定位/创建 Scenario**：新建为 `conversation/draft`，记录真实 `agent_id` 与 `scenario_id`（回读必须使用 `GET /bot-profiles/{agent_id}/scenario-profiles` 列表接口，勿单独请求 `GET /scenario-profiles/{id}`）。
+3. **知识库与文档上传**：建库/选库及域（默认 `general`），上传全部 `video_template_*.md`、`multimedia_*.md` 及声明的知识 MD（绝不上传 `Soul`/`Agents`/`LiveScript`/索引/映射），轮询 `/knowledge/jobs` 至全部 `succeeded` 并校验 `video_template_category` / `media_key` 元数据，拿到实际上传数 `N` 与 `collection_id`/`domain` 更新编译器输入。
+4. **基线合并与分组提交**：运行 `batch_config.py prepare` 将编译载荷与最新线上基线合并（自动清洗基线回读自带的 `user_id`/`user_info` 蛇形键，确保提交合法 `userId`/`userInfo`），通过 `POST /scenario-profiles/{id}/config-save`（或 L2/L3 降级通道）提交。必须解析返回的 `saved_groups`、`rejected_groups` 与 `errors`；遇到 `partial` 只修正失败组并重算基线重提。
 
-该过程自动完成已授权配置项，不要求运营逐个抄填；仅登录、工具连接和影响配置结果的缺失信息需要人参与。数字人原视频上传属于另一个执行端，本技能默认只处理 FastDH 配置及模板知识，不能将知识文档导入成功报告为原视频已上传。
+## 4. 验收、选评回归提醒与交付
 
-## 4. 发布与交付
+按 [验收](references/verification.md) 通过列表接口重新读取完整 Scenario 配置，运行 `batch_config.py compare`（自动归一化虚拟弹幕 `user_id`/`user_info` 与服务端规则 `revision`）。确认 `status = active` 与 `active_revision_id`（或按需保持 `draft`）。**严禁擅自开播或重启生产会话。**
 
-按 [验收](references/verification.md) 全量回读。按已授权目标保存 active 并读取 published revision；仅草稿请求保持 draft。active 不会自动开播，已有会话冻结，新会话才使用新配置；不得为验证擅自开播或重启生产会话。
-
-源包默认只读。按 [验收](references/verification.md) 在回复交付目标 ID、revision、文件指纹、各组结果、差异与待实播项；需要持久恢复记录时放在获准的包外工作目录。只有用户要求回写验收摘要时才追加到原有映射节并同步译本，不改原配置值。中文审核稿行号独立；控制台以实际正式稿行号为准。
-
-输出区分：本地预检 / 保存回读 / 规则预览 / 实播。未完成就列出成功组与未完成组，不说全部成功。恢复执行先读上述实际 ID/状态并回读后台，避免重复对象或文档。
+交付时必须分开报告：**本地预检与编译结果 / 知识库入库与元数据 / 分组保存与回读比对 / 待实播验证项（如 `_触发词`/`_LLM` 后缀 `userId` 在 Brain 侧多轮透传、`media.play` 与 FaceMarket 媒体落地）**；并**主动汇报当前 `live_audience` 配置及推荐回归测试用例**，提醒用户在后续回归测试中确认其行为符合预期。

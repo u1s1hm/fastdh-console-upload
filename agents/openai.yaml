@@ -1,6 +1,6 @@
 interface:
   display_name: "FastDH 配置包自动上传"
-  short_description: "引导团队成员用自己的卡密登录，将配置包自动填写到后台并逐板块保存回读"
-  default_prompt: "使用 $fastdh-console-upload，先引导我在 FastDH 网页用自己的卡密登录，再确认配置包路径和目标直播间，自动上传配置并回读验证。"
+  short_description: "预检编译配置包（含并发防吞与短口语溯源），批量上传知识与分组保存回读"
+  default_prompt: "使用 $fastdh-console-upload，先检查我的 FastDH 网页登录态并引导必要登录，再通过 preflight 与 compile_package 预检编译配置包（含 live 默认循环背景模板、6 列虚拟弹幕 _ 后缀溯源与并发波次 Per viewer 校验、仅弹幕规则），自动上传模板文档并动态更新知识检索数，调用 config-save 批量写入并回读比对。"
 policy:
   allow_implicit_invocation: true

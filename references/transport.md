@@ -1,51 +1,55 @@
-# 能力选择与环境预检
+# 能力选择、跨环境兼容与 API 通道清单
 
-每次上传先确定两件独立的事：在哪个浏览器会话登录，以及通过什么通道提交。沿用宿主工具的说明和权限边界；技能不要求固定浏览器 ID、扩展或未公开接口。
+本技能会在不同成员的电脑、不同 Agent 宿主与不同浏览器中运行。每次上传先确认两件事：**在哪个已登录浏览器会话执行**、**采用哪一级提交与上传通道**。效率第一，同时保证在缺失特定浏览器扩展时平滑降级。
 
-## 选择顺序
+## 四级兼容通道优先级
 
-| 维度 | 首选 | 降级条件与说明 |
+| 优先级 | 通道 | 适用宿主条件 | 效率与兼容性说明 |
+|---|---|---|---|
+| **L1（首选）** | **同源浏览器会话 REST API + 原生文件选择器** | 宿主支持 `page.fetch()`（如 Ego Lite）或在当前已登录页面执行同源 `window.fetch`；支持 `<input type="file">` `setInputFiles` 或页面内 `FormData` | **最高效**：零额外浏览器扩展依赖、不导出 Cookie/密码、免除长文本框粘贴丢事件风险、直接获取 `config-save` 分组结构化回执 |
+| **L2（次选）** | **页面 `JSON` 弹窗批量导入** | 宿主可操作页面元素但限制脚本 `fetch` 执行 | 通过 `#open-scenario-json` 打开 JSON 弹窗写入编译后的完整 `config`，再通过 `#scenario-category`/`#scenario-status`/`#scenario-name` 保存回读 |
+| **L3（兜底）** | **语义化 DOM 表单操作** | 仅某板块弹窗未覆盖或局部错误修复 | 先验证代表性字段持久化，再填其余控件并触发 `input`/`change` 事件 |
+| **L4（独立）** | **外部快速建号接口** | 明确仅需“极简纯 Soul 伴聊、无 `Agents.md`/无脚本/无编排”且持有目标账号 Basic Auth | `POST /viva-live-fastdh/api/fastdh/agents`；非幂等，不用于正式直播包 |
+
+---
+
+## 线上 REST API 清单（同源路径前缀 `/viva-live-fastdh`）
+
+以下接口基于 `https://www.vivalive.ai/fastdh-front/ops/fastdh` 控制台与只读请求核实：
+
+| 阶段 | 方法与路径（相对 `/viva-live-fastdh`） | 关键说明与注意点 |
 |---|---|---|
-| 浏览器环境 | 宿主内置浏览器 | 若不支持网站登录、页面控制或本地文件选择，说明缺项，再使用可连接的外部浏览器；新会话可能需要成员再次登录 |
-| 配置提交 | 当前已验证的连接器/API/WebMCP | 确认覆盖字段、鉴权、版本控制、保存和回读语义；无合适接口则使用页面 JSON |
-| 批量配置 | 页面提供的 JSON 编辑/导入 | 先读当前对象、合并差异、校验、提交、回读；超出覆盖范围的板块保留独立操作 |
-| 表单兜底 | DOM/可访问性语义操作 | 先证明代表性字段确实保存；图形点击只用于无语义入口的必要步骤 |
+| 鉴权与状态 | `GET /api/public/status`、`GET /api/fastdh/bot-profiles` | 判断服务就绪与当前会话鉴权状态 |
+| Agent 管理 | `GET /api/fastdh/bot-profiles`、`POST /api/fastdh/bot-profiles`、`PATCH /api/fastdh/bot-profiles/{profile_id}` | `PATCH` 传 `{name, display_name, agents_md, soul_md, expected_updated_at}` |
+| 场景列表与创建 | `GET /api/fastdh/bot-profiles/{profile_id}/scenario-profiles`、`POST /api/fastdh/bot-profiles/{profile_id}/scenario-profiles` | ⚠️ **关键注意点**：**必须通过列表接口按 `id` 查找完整 Scenario 对象**，勿单独调 `/scenario-profiles/{id}` |
+| 场景分组保存 | `POST /api/fastdh/scenario-profiles/{scenario_id}/config-save` | 请求体 `{category, status, name, config, expected_updated_at}`；返回 `scenario_profile` 与 `save_result`（含 `outcome: saved/partial/rejected`、`saved_groups`、`rejected_groups`、`errors`、`active_revision_id`） |
+| 版本与能力目录 | `GET /api/fastdh/scenario-profiles/{scenario_id}/revisions`、`GET /api/fastdh/scenario-profiles/{scenario_id}/interaction-catalogue` | 检查发布版本、当前库内可用模板类别与能力 schema |
+| 知识库与上传 | `GET /api/fastdh/knowledge/inventory?profile_id=...`、`POST /api/fastdh/bot-profiles/{profile_id}/knowledge/libraries`、`POST .../knowledge/files?collection_id=...&domain=...`、`GET .../knowledge/jobs?...`、`GET .../knowledge/documents?...`、`GET .../documents/{doc_id}/preview?...` | 上传支持 `FormData` 或操作 `#knowledge-file` `setInputFiles`；必须轮询 `jobs` 至 `succeeded`，不可仅凭上传请求返回判断入库完成 |
+| 外部能力绑定 | `GET/POST /api/fastdh/bot-profiles/{profile_id}/tool-bindings`、`PATCH/DELETE /api/fastdh/tool-bindings/{binding_id}`、`POST .../capabilities/external/validate` | 仅在使用 `performance`/`media.play` 或自定义外部能力时操作 |
+| 内容语言/来源 | `GET /api/fastdh/live-content/languages`、`GET /api/fastdh/live-content/sources` | 返回支持语种与自动内容来源 |
+| 文本测试 | `POST /api/fastdh/playground/sessions`、`POST .../turns?compact=true` | 用于授权后的规则与多轮对话文本模拟验证 |
+| 外部建号 | `POST /api/fastdh/agents`（**Basic Auth**） | 请求体仅 `{"name": "...", "soul_text": "..."}`；创建并发布默认空闲伴聊 Live 场景，**非幂等** |
 
-已有可用批量入口就直接利用，不为寻找更低层接口反复探测。页面没有 WebMCP 不代表没有 HTTP API；网络中出现端点也不证明适合稳定复用。只有获得当前接口文档/声明与受支持的鉴权方法时才接入，不猜请求结构或从浏览器导出凭证。平台校验错误必须解决，不能换通道绕开。
+---
 
-## 写入前的最小预检
+## 跨浏览器文件上传兼容指引
 
-1. 发现工具与浏览器，核实固定站点及本人登录；列出本轮所需操作并记录实际通道。内置浏览器满足本轮能力时沿用其会话。已打开外部窗口不构成切换理由。确需切换时，先记录具体缺项，再读取账号、Agent/Scenario ID 和最新配置版本；放弃前一会话的保存基线。
-2. 阅读宿主文件上传文档，确认它支持本机绝对路径或规定的临时文件传递机制。检查真实上传控件是否支持多选；不能因有文件控件就宣称自动上传可用。
-3. 通过下方包预检后，以第一份实际待上传文档验证路径，按 [知识库上传与恢复](workflow.md#知识库上传与恢复) 回读。它计入正式清单。只读审查只能标“工具支持、端到端待验”。
-4. 检查当前页面是否有 JSON/导入入口，读取已保存结构和可见校验限制，明确独立的 Profile、知识、场景保存边界。完成这些之后再进行大量表单操作。
+1. **优先原生文件选择器**：若宿主支持 `setInputFiles`（如 Ego Lite / Playwright / 内置浏览器），定位 `#knowledge-file` 直接设置绝对路径并点击 `#upload-knowledge-document`，或用 `waitForFileChooser` 接管选择，不依赖额外扩展。
+2. **备选页面同源 `FormData`**：若宿主不支持 `setInputFiles` 但支持在页面执行脚本，可将本地小体积 MD 文本内容传入 `page.evaluate`，构造 `new Blob([content], { type: 'text/markdown' })` 填入 `new FormData()` 直接 `POST /api/fastdh/bot-profiles/{pid}/knowledge/files?...`。
+3. **能力缺失停顿提示**：若二者皆不可用，暂停模板文件上传并给出具体原因与最小补充条件，config 配置本身仍可先按 L2/L3 推进或等待文件入库后继续。
 
-只有缺少必要能力才要求准备环境。说明模板：
+---
 
-> 当前宿主可以控制页面，但不能把本地文件传给上传控件。配置文本仍可批量写入；模板文档上传需要连接支持文件选择的浏览器。建议先启用宿主的上传能力；若不可用，再连接外部浏览器。该外部工具若要求扩展或本地文件权限，我会说明实际要求并取得授权。
+## 本地 Python 预检与编译探测
 
-不要把某一次 Chrome 的“允许访问文件网址”提示当作所有环境的安装要求。优先减少安装；新权限按宿主审批处理。切换浏览器需重新核对账号与目标。
+执行任何写入动作前，先确认 Python 3 可用并运行预检：
 
-## 配置包预检
+```bash
+python -c "import sys; print(sys.executable); print(sys.version)"
+python scripts/preflight.py "/absolute/path/package"
+```
 
-先运行 `python -c "import sys; print(sys.executable); print(sys.version)"` 验证解释器实际启动。Windows 若命中商店占位符或启动失败，试 `py -3`，或用宿主明确提供、可访问包目录的 Python 绝对路径执行同一探测。找不到可用解释器时，报告命令和错误，提示安装 Python 3 后重试。
-
-用同一个解释器执行 `scripts/preflight.py`，脚本和包路径均用绝对路径并正确引用。读取退出码和 JSON。
-
-| 结果 | 写入条件 |
-|---|---|
-| 退出 0 且 `status: OK` | 继续人工核对及目标基线检查 |
-| 退出 1 且 `status: REVIEW`，`errors` 非空 | 停止写入。报告具体错误与源文件；缺规则/动作表时交回生成侧补齐 |
-| 退出 1 且 `status: REVIEW`，`errors` 为空且 `pending` 非空 | 逐字段记录当前平台证据、采用值及业务依据。独立且明确授权的板块可执行；有未解决待核项时停止依赖写入和发布 |
-| 解释器/脚本启动失败、`status: ERROR`、输出缺失或退出码与结果不符 | 停止写入，报告具体失败。手工检查可定位问题，预检仍需实际运行 |
-
-## 已验证的范围（2026-11-25）
-
-| 证据 | 结论 | 边界 |
-|---|---|---|
-| Codex 内置浏览器实际上传 | 4 份模板 MD 完成上传和处理，无额外扩展 | 仅证明当次宿主与站点；其它 Agent 未逐一实测 |
-| 页面 JSON 只读核对及此前保存回读 | 编排 schema_version 为 `2`，61 项编排和 2 条规则可存取 | 61 是案例数量，不是新上限 |
-| 场景 JSON 顶层字段 | `live_programme`、`interaction_workflows`、`live_script_md`、`live_script_entries`、`live_audience`、`context_routing` 等 | 文件上传、Profile、状态/发布元数据仍按各自保存入口处理 |
-| 页面工具发现 | 当次无 WebMCP 工具 | 没有验证可直接调用的 HTTP API |
-
-平台升级、登录变化或工具失效后重新确认受影响能力。不要每个字段重复发现工具；重用有效会话和已读文档。
+Windows 下若 `python` 命中应用商店占位符，改用 `py -3` 或宿主提供的 Python 绝对路径。读取 `preflight.py` 退出码与 JSON：
+- `status: OK`（退出码 `0`）：继续运行 `compile_package.py` 与后续上传。
+- `status: REVIEW` 且 `errors` 非空（退出码 `1`）：停止写入，返回生成侧修复具体错误。
+- `status: REVIEW` 且仅 `pending` 非空：核实已有业务/平台依据并在变更单显式记录；未解决项阻止依赖该项的配置和发布。

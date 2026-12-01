@@ -1,52 +1,56 @@
-# 控制台执行与恢复
+# 控制台执行与中断恢复流程
 
-依据 Native 手册 §3–11、16–18 与上传会话观察（2026-11-25）。环境及通道先按 transport.md 选择，批量路径按 batch.md 准备。页面标签和保存边界以当前版本为准；本文件不要求逐项点选。
+环境通道先按 [transport.md](transport.md) 确定，离线编译与校验按 [batch.md](batch.md) 执行。
 
-## 执行顺序
+---
 
-1. 登录后读取当前 Agent/Scenario 列表与目标身份。新建先搜索同名；更新按实际 ID 定位。创建请求超时先刷新列表确认是否已成功，避免重复创建。
-2. Profile：从文件读取名称、Soul、Agents，按真实入口保存并重新加载比对。记录实际 Agent ID 和可见版本。避免把本场长编排塞入长期人设。
-3. Scenario：创建或选择指定的 Live 场景，记录真实 ID。新建准备期间 draft；现有场景不为方便擅改状态。建立最少基础信息，回读后再准备后续差异。
-4. 知识依赖：先创建/选择并绑定本 Agent 所属库/领域，按下方 [知识库上传与恢复](#知识库上传与恢复) 完成正式模板导入，再配置依赖项。
-5. 批量场景配置：以当前回读为基线，按 batch.md 合并 LiveScript、编排、选评、互动和其它授权字段。遵循当前保存组边界，不假定 JSON 中所有键一次保存就全成功。按包设模式、正文结束/循环和语言；常规手写正文不点击 Prepare content。Prologue/LiveMat 仅按明确配置更新。用实际保存稿校验非空行、派生引用和所有编排范围。
-6. 表单兜底（只处理批量未覆盖项）：先验证一个代表性字段保存后仍正确，再处理其余字段。Programme 先类型再填全部预期值，Apply element 后再 Save；规则同样 Apply workflow 后 Save。输入后页面文字变化不证明编辑器已更新，更不证明持久化。若 fill 只改显示，使用宿主支持的真实输入/粘贴事件，回读成功再继续；不要重复同一失效方法。
-7. 汇总回读各保存组及全部项目，再按已批准目标完成 active，核实 published revision。active 的中间保存也可能发布新修订，尽量合并同组变更，记录最终修订而不宣称只产生一次发布。仅 draft 请求不发布；新建对象或文档不是事务，失败留下的已保存项单列。
+## 标准端到端执行顺序（L1 API 通道为主，L2/L3 兼容降级）
 
-选评队列、互动窗口、互动规则是三套配置，即使由同一 JSON 承载也需分别核验。选评拒绝优先，启用 LLM 判断须有接受/拒绝规则；冷却不能代替队列容量/过期。规则按两表完整映射，不能新增未要求的规则或静默删除旧规则。
+1. **核对登录态与目标身份**
+   - 通过同源请求确认当前本人控制台会话可访问 `GET /viva-live-fastdh/api/fastdh/bot-profiles`。
+   - 新建：按名称先检索确认无意外重名；调用 `POST /api/fastdh/bot-profiles` 创建 Agent（记下 `agt_...`）。
+   - 更新：按实际 `agent_id` 与 `scenario_id` 定位，禁止仅凭同名判断为同一个对象。
+2. **保存 Agent Profile（`Soul.md` / `Agents.md`）**
+   - 读取正式英文 `Agents.md` 与 `Soul.md`（来自 `compile_package.py` 输出），使用 `PATCH /api/fastdh/bot-profiles/{agent_id}`（带 `expected_updated_at`）保存并重新 `GET` 回读比对。
+3. **创建或定位 Scenario（先保持 `draft`）**
+   - 若新建：调用 `POST /api/fastdh/bot-profiles/{agent_id}/scenario-profiles` 创建初始场景并记录 `scn_...`。
+   - **重要回读路径**：使用 `GET /api/fastdh/bot-profiles/{agent_id}/scenario-profiles` 读取完整场景基线与 `updated_at`（不单独请求 `/scenario-profiles/{id}`）。
+4. **知识库绑定与 MD 文档批量上传**
+   - 检查/创建 Agent 所属库与域（`GET /api/fastdh/knowledge/inventory?profile_id=...` → 需要时 `POST /api/fastdh/bot-profiles/{agent_id}/knowledge/libraries`）。
+   - 仅上传 `knowledge_upload_files` 清单中的文件（`video_template_*.md`、`multimedia_*.md` 及声明的知识文档），**绝不上传** `Soul.md`/`Agents.md`/`LiveScript.md`/索引/映射。
+   - 首份文件同时验证当前宿主的上传方式（`setInputFiles` / `FormData`）。已有同名同类别文档先比较，一致则跳过。
+   - 每上传一批后轮询 `GET /api/fastdh/bot-profiles/{agent_id}/knowledge/jobs?collection_id=...&domain=...`，确认全部任务进入 `succeeded`，再读取 `documents` 与 `preview` 核验 `video_template_category` / `media_key` 元数据，并记下真实成功入库文档数 `N`。
+5. **动态重算并编译完整 Scenario 载荷**
+   - 将真实 `scenario_id`、`collection_id`、`domain`、实际入库数 `N`（决定 `knowledge_limit = clamp(N, 1, 50)`）及线上最新 `baseline` 传给 `compile_package.py` 与 `batch_config.py prepare`。
+6. **分组原子提交与冲突/局部失败恢复**
+   - 通过 `POST /api/fastdh/scenario-profiles/{scenario_id}/config-save` 提交 `{ category: "live", status: <target>, name: <title>, config: <prepared.config>, expected_updated_at: <updated_at> }`。
+   - **必须检查返回体 `save_result`**：
+     - `saved_groups` 与 `rejected_groups` 及 `errors` 详情。
+     - **`outcome == "partial"`**：部分组已落地生效、被拒组未生效且仅保留在前端候选态；记录成功组，根据 `errors` 修正失败组并从最新 `scenario_profile.updated_at` 重算差异再提交。
+     - **HTTP 409 版本冲突**：重新调用列表接口拉取最新基线与 `updated_at`，运行 `batch_config.py prepare` 检查是否被他人改到相同字段；未冲突时自动合并重提，冲突语义时交用户确认。
+   - 若因宿主无脚本权限走 L2（`JSON` 弹窗），则粘入 `prepared.config`、点 `Save`、再设基础下拉项保存。
+7. **外部能力（仅在需要时）**
+   - 若规则包含 `Performance deployment` (`media.play`) 或自定义 `External capability`，通过 `/tool-bindings` 注册绑定并调用 `/capabilities/external/validate` 校验样例。
+8. **最终列表回读与发布状态确认**
+   - 调用 `GET /api/fastdh/bot-profiles/{agent_id}/scenario-profiles` 重新读取服务端最终保存对象，运行 `batch_config.py compare` 校验全量一致，并查 `GET /api/fastdh/scenario-profiles/{scenario_id}/revisions` 记录 `active_revision_id`。
 
-## 观察与保存节奏
+---
 
-用字段/错误/任务状态的局部读取决定下一步；只有需要新定位依据才读取整页。复用有效句柄，不反复输出完整人设、正文或 JSON。可批处理确定性输入，但写入后必须观察相关结果再作下一决策。
+## 可选 L4：外部快速建号通道（仅限纯伴聊极简场景）
 
-每个保存组从新打开的编辑器读取目标 ID、原值和平台可见的基线版本，记录待写差异。提交前通过受支持的只读入口核对最新版本，保留未保存输入。版本发生变化时先按下方冲突流程重算。批量路径用 `batch_config.py prepare`；表单路径也执行同样的基线比较。页面不展示版本时记录不可见，使用最新只读回读比较目标和值，由页面执行服务端版本检查；不要自填基线版本。
+仅当用户明确要求“**只需纯 Soul 弹幕陪聊默认直播间、不需要 `Agents.md`、模板知识、节目编排或互动规则**”且提供目标账号 Basic Auth 时：
+- 调用 `POST /viva-live-fastdh/api/fastdh/agents`，Payload `{"name": "...", "soul_text": "..."}`。
+- 成功（HTTP 201, `code=0`）直接返回组合 `agent_id`。
+- **幂等警报**：禁止在超时或不确定成功时盲目重调！必须先以控制台登录态在 `GET /bot-profiles` 按名称核查是否已创建成功，避免生成重复 Agent。
 
-Save 后读取成功或错误状态；超时先回读。确认提交结果后再关闭当前编辑器，重新打开或加载并比较服务端值。页面解析成功只代表编辑器已更新。
+---
 
-## 知识库上传与恢复
+## 中断恢复记录规范（包外工作目录）
 
-1. 上传前记目标库、领域、现有已索引数量和本次预期文件名、类别。已有同名文档先比较类别和内容；一致则跳过，存在内容冲突则停在该文件并记录差异。
-2. 第一份待上传的正式文件同时验证本地路径和上传控件。单选控件逐份提交。页面出现对应文件排队、导入中或已索引，即可继续提交下一份。任务或文档 ID 和成功回执可见时记下，缺失时以页面状态为准。
-3. 调用中断、超时或没有回执时，回到同一知识库和领域，等列表加载完成后核对文件列表及处理状态，必要时查看分页或搜索。数量用于看进度，完成以本批文件名、类别和索引状态核对为准。对应文件仍在处理就继续等；只有可确认未落地且无处理中的提交才补传。页面证据不足时记录待确认，避免重复提交。
-4. 本批全部文件确认已索引且与清单一致后立即继续节目配置。新库从 0 增至 11、且 11 个文件与清单一致时，即使没有成功弹窗也算完成。已有库以本批清单核对，数量增加本身不足以证明归属。
+如需跨会话断点续传，**禁止写入源包目录**，仅在包外工作目录记录脱敏状态摘要：
+- 源包文件路径及各文件 SHA-256；
+- 目标 `agent_id`、`scenario_id`、`collection_id`、`domain`、最新 `updated_at` 与 `active_revision_id`；
+- 知识库待传清单与各文件名对应 `job_id` / `document_id` / 状态；
+- `config-save` 各保存组与回读比对结果。
 
-## 状态与恢复
-
-| 状态 | 操作 |
-|---|---|
-| Apply 成功 | 只视为编辑器更新，继续对应板块 Save |
-| 未保存关闭确认弹窗 | 选择留在编辑器，记录弹窗文字和未保存差异。当前基线有效时走对应 Save；已发生版本冲突时走下行恢复。只有差异已保留且确认编辑器内容可放弃时，才按宿主确认规则关闭旧编辑器 |
-| Partially saved | 记录成功组 identity/runtime/speech_language/audience；重开比较失败字段，仅修失败组 |
-| 版本冲突 | 先保留原基线、未保存差异和可见的错误，再重新读取同一目标的版本和值。已落地的差异跳过；原基线到当前值未改到本次目标字段时，在新编辑器重新应用剩余差异并保存回读。同字段改动或无法判断并发范围时，报告具体差异，等待决策 |
-| 请求超时/无结果 | 先回读定位目标，比较预期。已成功跳过；处理中继续查同一任务；确证失败且未落地才重试。无法判定时停止这项，尤其创建和导入不能重复提交 |
-| 刷新/升级/浏览器恢复 | 页面可能默认选中别的 Agent。重新核对账号、Agent ID、Scenario ID、版本、最新配置与已存任务 ID，再继续剩余项 |
-| 模板库暂时未找到 | 先区分加载中与真实归属错误；加载完成后核验库/领域所有者，缺绑定先解决，不能用任意其它库替代 |
-| 登录过期 | 保存非敏感进度事实，交还用户重新登录；回读目标 ID 后恢复 |
-| UI/字段变化 | 重新观察并与文档对照，不能猜选择器、枚举或换控件完成“看起来相似”的功能 |
-
-相同故障经一次回读和针对性修正仍重复，停止该依赖链并报告明确缺口。独立且已授权的板块可继续，整体发布须满足预期。服务端校验不通过时修正有依据的字段或说明缺口，不用完整 JSON 覆盖绕过错误。
-
-## 最小恢复记录
-
-默认在当前任务回复保留；需要跨会话恢复时写入获准的包外工作目录。记录源文件指纹、账号非敏感标识、Agent/Scenario ID、版本、源单元到实际元素/规则 ID 映射、各组状态与任务/文档 ID。状态区分未提交、已提交待确认、处理中、已回读、失败；不以本地“已提交”视为成功。不要持久保存卡密、Cookie 或完整后台敏感快照。
-
-恢复前核对源文件指纹和目标，再读后台：已回读且仍一致的组跳过；变更/冲突组重新计算差异；未知状态先查明。记录仅是进度证据，不是第二套配置。
+绝不在任何恢复记录、日志或对话中保存卡密、密码、Basic Auth 字符串或 Cookie。

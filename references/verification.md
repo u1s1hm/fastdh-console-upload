@@ -1,27 +1,35 @@
-# 验收与团队交接
+# 验收、选评回归提醒与团队交接
 
-验收基于本场包，不引用 PETOPIA/MIMO 的固定个数或别名。
+验收严格基于本场配置包，不套用其他直播间的历史数量或案例别名。
 
-1. 身份：登录会话是当前成员；目标 Agent、Scenario 的真实 ID 与中文管理名对应。一个 Agent 一个场景的本场目标清楚。
-2. 原文：Soul/Agents/正式 LiveScript 保存后回读一致；所有口播行范围排除非空配置备注；脚本变更已刷新引用。中文译本仅审核。
-3. 媒体：模板知识文件数量/类别及处理状态正确；实际数字人媒体登记单列确认状态。知识导入不证明可播放。
-4. 节目：稳定单元与实际元素映射、完整顺序、源、范围、别名、结束条件、切换、口型、评论开关、时间、配额、循环边界均与包一致。类型修改后检查是否被重置。
-5. 互动：两表 ID 关联、规则/动作数量、启用状态、具体规则在兜底前、语言/提示/模板及适用字段逐项一致；无规则不创假条目，单规则不补另一条。
-6. 状态：逐板块 Save 后重新打开/刷新读取，所有成功组及失败组分别记录；active 的 revision 与新会话生效范围清楚。
+## 六维回读检查清单
 
-默认在回复记录结果；只有用户明确要求写回包时才在现有媒体映射尾部追加并同步译本。包外持久进度按 workflow.md。检查源文件字节指纹不变，远端正文另作实际比较：
+1. **身份与范围**：本人会话正确；目标 `agent_id`、`scenario_id`、中文管理名、一个 Agent 一个 Live 场景目标清楚。
+2. **原文、语言与情感对齐**：`Soul.md`、`Agents.md`（含锁定播出语种与专有名词白名单）、`LiveScript.md`（及可选 `Prologue.md`/`LiveMat.md`）保存后列表回读一致；`speech_emotion_enabled` 与 `live_script_entries` 行数、文本、9 类情感标签 100% 对齐；`live_script_language` 正确落地。
+3. **知识库与动态条数**：全部 `video_template_*.md`、`multimedia_*.md` 与知识文档在 OpenFM 处理状态为 `succeeded`，`video_template_category` / `media_key` 元数据预览无误；`context_routing.memory = hybrid`、`context_routing.knowledge = hybrid`（0 文档时 `disabled`）且 `knowledge_limit` 与实际入库 MD 数量一致（`1–50`）。注意：**知识入库不等于 FaceMarket 原视频已上传**。
+4. **节目编排（Schema v2）**：通过 `batch_config.py compare` 确认元素顺序、`type`（仅 `live`/`template_video`/`simulated_comment`）、`source`、非空口播行范围、精准 `source_hash`、`GRACEFUL`/`HARD`、**`live` 默认 `background_loop = true` 与 `max_performances = null`**、`video_ended`/`duration`、0-based 半开循环 `[loop_start, loop_end)` 及虚拟弹幕 `user_id`/`user_info`（统一 `_` 拼接无空格无 `&` 的 `_<触发词(空格替为_)>`/`_LLM`）均一致，无 `max_performances=1` 风险组合。
+5. **互动规则（仅弹幕）与趣测/塔罗**：`interaction_workflows` 的顺序、启用状态、`trigger == "comment"`、`any_keywords`、`semantic`（中文）、`feedback`（播出语种，复杂长步骤必配）、`steps`（1–8 步，含 `audience_wait_seconds` 单轮/结尾为 0、多步问询 15–30s）、`timing`（默认 `after_current_speech`）、`return_policy`（默认 `resume`）、`failure_policy`、`cooldown_seconds`（常规 1s、少触发抬高）、`expiry_seconds`（`null` 表示留空禁用）全部回读一致；塔罗确认按 Step 1 固定 `Switch template` + 多步 `reply` 落库。
+6. **分组保存与发布**：记录 `config-save` 返回的各分组状态，记录最终 `status`（`active` / `draft`）及 `active_revision_id`。切记：**保存为 `active` 不会自动开播，已运行生产会话使用冻结配置不会热更新**。
 
-| Block | Source reference / SHA-256 | Expected | Readback | State / evidence |
-|---|---|---|---|---|
+---
 
-这是一份结果摘要，不是第二份配置；Expected 引用包内位置，差异才写具体值。记录实际时间及 ID，脱敏，不保存卡密、Cookie。中文译本同步自然语言，正式语言和机器标识不翻译。
+## 四层证据分开报告（禁止越层替代）
 
-批量路径同时检查无关字段/旧 ID 保留、完整数组顺序、明确删除范围与脚本派生引用。`batch_config.py compare` 可辅助比较；OK 只证明提交给工具的预期与回读范围一致，不证明快照来自服务器或未检查字段正确。人工仍须核对当前目标与读取来源。
+每次交付必须将结论明确拆分为以下 4 栏：
 
-效率记录复用执行事实：提交/保存次数、针对性重试次数、浏览器/工具往返及人工介入次数；没有计数证据就写未记录。目标是将逐项目写入缩减为按保存组批量提交，校验仍覆盖全部项目。网络和知识处理耗时波动，不承诺固定分钟数。
+1. **本地预检与编译**：`preflight.py` + `compile_package.py` + `batch_config.py prepare` 结果与源文件 SHA-256。
+2. **线上保存与列表回读**：`GET /bot-profiles/{agent_id}/scenario-profiles` 回读后执行 `batch_config.py compare` 结果与 `active_revision_id`。
+3. **Chat Playground 文本/规则模拟（仅在用户授权后执行）**：记录实测输入与决策命中路径。
+4. **Brain 实播验收（不作为上传默认动作）**：真实 TTS 语音/情感、模板切换 `template.sent`、离线视频 `programme.video.ended`、`_触发词`/`_LLM` 后缀 `userId` 的连续对话与冷却追踪、FaceMarket 资产播放与真实弹幕表现。
 
-**分开交付四种结论：**本地结构通过、配置保存回读通过、规则预览结果、实播结果。只有实际执行才能写通过，未执行写未执行。
+---
 
-若用户授权预览：111/1111/hi111/普通评论分别记录实际命中。Deterministic preview 不含模型/媒体；Real LLM/OpenFM; no playback 使用模拟外部结果，不证明切换或原视频播放。若用户授权实播，再观察回复语言、真实模板切换及 Brain 完成事件；不能启动生产会话作为默认验收步骤。
+## 选评队列（`live_audience`）与虚拟弹幕 `userId` 回归测试主动提醒（必含交付项）
 
-同窗恢复、只在点播视频期间停表、接收请求数与实际执行数、精确匹配均单列实播项。template.sent 不等于 programme.video.ended；后者需当前元素及播放实例匹配。没有这些证据不说玩法已兑现。
+每次完成配置上传并向用户交付结果时，**必须在回复中专门单列提醒用户执行回归测试**：
+
+- 展示本次实际写入线上的 `live_audience` 全量值（`enabled`、`llm_enabled`、`reject_keywords`、`accept_keywords`、`reject_rules`、`accept_rules`、`capacity`、`expiry_seconds`）。
+- 给出 **3 类推荐回归测试用例** 供用户通过 Chat Playground 或可控测试会话验证：
+  1. **正常聊天/夸奖短口语弹幕**（含 `2–6` 词短口语及 `pls`/`rn`/`lol`/`omg` 等缩写，确认正常进入队列并获得人设回复，不被 `live_audience` 误杀）；
+  2. **命中指令关键词或触发词的虚拟/真实弹幕**（确认按表序和关键词顺序准确命中预期规则、且 `_触发词`/`_LLM` 拼接 `userId` 被 Brain 正常接收）；
+  3. **多轮等待/离线播放/长冷却期间的弹幕**（确认带 `Wait seconds` 的问询步支持提前回复直通下一步、普通弹幕在离线期间按 180 秒排队，且高冷却彩蛋命中冷却时按预期回落）。
