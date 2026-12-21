@@ -41,3 +41,6 @@
    - 规则语义预览通过 `Chat Playground` 进行。
 6. **选评队列（`live_audience`）回归提醒**：
    - 按包内配置写入并在每次交付后主动提醒用户在后续回归测试中确认其过滤行为符合预期。
+
+
+`live_audience_only` is always compiled and saved as `true` for this workflow.

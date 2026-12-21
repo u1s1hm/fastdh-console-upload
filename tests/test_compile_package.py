@@ -181,6 +181,7 @@ class CompilePackageTests(unittest.TestCase):
             self.assertEqual(before, {f.name: f.read_bytes() for f in p.iterdir()})
 
             cfg = compiled["config_changes"]
+            self.assertIs(cfg["live_audience_only"], True)
             # Dynamic knowledge_limit = 3 video_template + 1 multimedia = 4
             self.assertEqual(cfg["context_routing"]["knowledge"], "hybrid")
             self.assertEqual(cfg["context_routing"]["knowledge_limit"], 4)
@@ -301,7 +302,7 @@ class CompilePackageTests(unittest.TestCase):
             rebased = c.compile_package(p, scenario_id="scn_beta", baseline_config=legacy_base)
             self.assertEqual(rebased["config_changes"]["interaction_workflows"][0]["id"], "iwf_legacy_01")
 
-    def test_background_loop_defaults_true_on_live_when_unspecified(self):
+    def test_background_loop_defaults_false_on_live_when_unspecified(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)
             build_synthetic_v040_package(p)
@@ -310,10 +311,11 @@ class CompilePackageTests(unittest.TestCase):
             idx_path.write_text(idx_text, encoding="utf-8")
             compiled = c.compile_package(p, scenario_id="scn_bg_default")
             els = compiled["config_changes"]["live_programme"]["elements"]
-            self.assertIs(els[1]["background_loop"], True)
+            self.assertIs(els[1]["background_loop"], False)
             self.assertIsNone(els[2]["background_loop"])
             self.assertIsNone(els[3]["background_loop"])
 
 
 if __name__ == "__main__":
     unittest.main()
+

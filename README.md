@@ -20,3 +20,6 @@ python scripts/preflight.py "/absolute/path/package"
 python scripts/compile_package.py "/absolute/path/package" --scenario-id "scn_xxx" --collection-id "kb-xxx" --domain "general"
 python -m unittest discover -s tests -v
 ```
+
+
+`live_audience_only` is always compiled and saved as `true` for this workflow.

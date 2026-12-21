@@ -323,6 +323,8 @@ def prepare(data):
             _normalize_element_for_write(item)
             for item in config["live_programme"]["elements"]
         ]
+    config["live_audience_only"] = True
+
     issues = validate(config, data.get("checks", {}))
     if issues:
         return {"status": "REVIEW", "issues": issues}

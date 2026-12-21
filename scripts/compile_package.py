@@ -169,7 +169,7 @@ def _compile_programme(index_text, script_text, prologue_text, scenario_id, base
         ls = int(r["Spoken start"]) if r["Spoken start"].isdigit() else 1
         le = int(r["Spoken end"]) if r["Spoken end"].isdigit() else 0
         sh = script_hash if src == "script" else (prologue_hash if src == "prologue" else "")
-        bg_loop = _parse_bool(r["Background loop"], True) if etype == "live" else None
+        bg_loop = _parse_bool(r["Background loop"], False) if etype == "live" else None
         dur = int(r["Duration (s)"]) if end_cond == "duration" and r["Duration (s)"].isdigit() else None
         cnt_inter = _parse_bool(r["Count interaction"], True) if r["Count interaction"] != "N/A" else True
 
@@ -415,6 +415,7 @@ def compile_package(
             "domain": domain if know_mode != "disabled" else "",
         },
         "live_audience": audience,
+        "live_audience_only": True,
         "live_prologue_md": prologue_md,
         "live_mat_md": livemat_md,
         "live_script_md": script_md,
@@ -492,3 +493,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

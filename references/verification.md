@@ -33,3 +33,6 @@
   1. **正常聊天/夸奖短口语弹幕**（含 `2–6` 词短口语及 `pls`/`rn`/`lol`/`omg` 等缩写，确认正常进入队列并获得人设回复，不被 `live_audience` 误杀）；
   2. **命中指令关键词或触发词的虚拟/真实弹幕**（确认按表序和关键词顺序准确命中预期规则、且 `_触发词`/`_LLM` 拼接 `userId` 被 Brain 正常接收）；
   3. **多轮等待/离线播放/长冷却期间的弹幕**（确认带 `Wait seconds` 的问询步支持提前回复直通下一步、普通弹幕在离线期间按 180 秒排队，且高冷却彩蛋命中冷却时按预期回落）。
+
+
+`live_audience_only` is always compiled and saved as `true` for this workflow.

@@ -263,7 +263,7 @@ class Batch(unittest.TestCase):
 
     def test_noop_omission_and_explicit_null(self):
         data = sample()
-        self.assertFalse(m.prepare(data)["save_needed"])
+        self.assertTrue(m.prepare(data)["save_needed"])
         data["changes"] = {"optional_field": None}
         result = m.prepare(data)
         self.assertIsNone(result["config"]["optional_field"])
@@ -421,3 +421,4 @@ class Batch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

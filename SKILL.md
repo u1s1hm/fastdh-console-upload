@@ -50,3 +50,6 @@ python scripts/compile_package.py "/absolute/path/package" --scenario-id "<actua
 按 [验收](references/verification.md) 通过列表接口重新读取完整 Scenario 配置，运行 `batch_config.py compare`（自动归一化虚拟弹幕 `user_id`/`user_info` 与服务端规则 `revision`）。确认 `status = active` 与 `active_revision_id`（或按需保持 `draft`）。**严禁擅自开播或重启生产会话。**
 
 交付时必须分开报告：**本地预检与编译结果 / 知识库入库与元数据 / 分组保存与回读比对 / 待实播验证项（如 `_触发词`/`_LLM` 后缀 `userId` 在 Brain 侧多轮透传、`media.play` 与 FaceMarket 媒体落地）**；并**主动汇报当前 `live_audience` 配置及推荐回归测试用例**，提醒用户在后续回归测试中确认其行为符合预期。
+
+
+`live_audience_only` is always compiled and saved as `true` for this workflow.
